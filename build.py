@@ -536,28 +536,39 @@ def err_line(p):
         return f"{cat} που δόθηκε"
     d0 = dec[0].lower() + dec[1:] if not dec[:2].isupper() else dec
     return f"{cat} · δόθηκε {d0}" if not d.startswith(("δόθηκε", "ακυρώθηκε", "κατοχυρώθηκε")) else f"{cat} · {d0}"
-def season_errors(path, s, limit=8):
-    ph = [p for p in PH if p["m"]["season"] == s and consensus(p)[0] in WRONG]
+def season_errors(path, s, limit=8, recent_rounds=2):
+    """Home: only the errors of the last `recent_rounds` rounds (the rest of the season is one click away).
+    Past seasons: the latest `limit` errors."""
+    allph = [p for p in PH if p["m"]["season"] == s and consensus(p)[0] in WRONG]
     if not any(p["m"]["season"] == s for p in PH) and s != CUR: return ""  # no τηλεκριτική recorded for that season
     if not PH: return ""
-    head = '<h2 class="podh"><span>Τα λάθη της σεζόν</span></h2>'
+    rkey = lambda m: (PHASE_ORDER.get(m["phase"], 9), m["round"], m["phase"])
+    last = [rkey(m) for m in rounds_of(season_ms(s))][-recent_rounds:] if s == CUR else None
+    ph = [p for p in allph if last is None or rkey(p["m"]) in last]
+    ph = list(reversed(ph))[:limit]  # newest first (PH is in chronological order)
+    if last:
+        rl = [m for m in rounds_of(season_ms(s)) if rkey(m) in last]
+        ph_ = rl[-1]["phase"]
+        span = "–".join(f'{m["round"]}ης' for m in rl) + " αγωνιστικής" + ("" if ph_ == "Κανονική" else f" ({ph_})")
+        head = f'<h2 class="podh"><span>Τα λάθη της {span}</span></h2>'
+    else:
+        head = '<h2 class="podh"><span>Τα λάθη της σεζόν</span></h2>'
+    links = (f'<a href="{rel(path, "tilekritiki/isozygio/")}">Ποιος ευνοήθηκε, ποιος αδικήθηκε</a> · '
+             f'<a href="{rel(path, "tilekritiki/")}">Όλες οι φάσεις</a>')
+    tot = f'{len(allph)} λάθ{"ος" if len(allph) == 1 else "η"} στη σεζόν κατά την πλειοψηφία των τηλεκριτικών'
     if not ph:
-        return head + '<p class="note">Δεν υπάρχει ακόμα απόφαση που η πλειοψηφία των τηλεκριτικών να έκρινε λάθος.</p>'
-    ph = list(reversed(ph))  # newest first (PH is in chronological order)
-    full = sum(1 for p in ph if consensus(p)[0] == "Λάθος"); part = len(ph) - full
+        what = "στις τελευταίες αγωνιστικές" if last else "ακόμα"
+        return f'{head}<p class="lead">Καμία απόφαση δεν κρίθηκε λάθος {what}. {tot}. {links}</p>'
     rows = []
-    for p in ph[:limit]:
+    for p in ph:
         m = p["m"]; bm = BYID.get(m["id"]); c, ok, bad = consensus(p)
         rp = round_path(m); href = match_href(path, m, ph_anchor(p)) if (match_path(m) in MATCHPATHS or rp in ROUNDPATHS) else rel(path, "tilekritiki/")
         score = f' {bm["gh"]}–{bm["ga"]}' if bm else ""
-        pill = '<span class="er-v bad">Λάθος</span>' if c == "Λάθος" else '<span class="er-v part">Εν μέρει λάθος</span>'
         rows.append(f'<a class="er" href="{href}"><span class="er-m">{esc(m["home"])}–{esc(m["away"])}{score} · {round_label(m)}</span>'
                     f'<span class="er-p"><b>{esc(p["min"])}\'</b> {esc(err_line(p))}</span>'
-                    f'<span class="er-w">Ωφελήθηκε: <b>{esc(p["ben"])}</b> · {votes_txt(p)}</span>{pill}</a>')
-    more = f' · <a href="{rel(path, "tilekritiki/")}">Όλες οι φάσεις</a>' if len(ph) > limit else ""
-    sumline = f'{len(ph)} λάθ{"ος" if len(ph) == 1 else "η"} κατά την πλειοψηφία των τηλεκριτικών'
-    return (f'{head}<p class="lead">{sumline}. <a href="{rel(path, "tilekritiki/isozygio/")}">Ποιος ευνοήθηκε, ποιος αδικήθηκε</a>{more}</p>'
-            f'<div class="ers">{"".join(rows)}</div>')
+                    f'<span class="er-w">Ωφελήθηκε: <b>{esc(p["ben"])}</b> · {votes_txt(p)}</span><span class="er-v bad">Λάθος</span></a>')
+    return f'{head}<p class="lead">{tot}. {links}</p><div class="ers">{"".join(rows)}</div>'
+
 def season_lead(path, s, ms, last, nvar):
     parts = [f"{len(ms)} αγώνες"]
     if has(s, "var"): parts.append(f"{nvar} επεμβάσεις VAR που άλλαξαν απόφαση")
@@ -686,13 +697,16 @@ def ref_stats(lst):
     pen = sum(m["pen_h"] + m["pen_a"] for m in lst); yel = sum(m["yel_h"] + m["yel_a"] for m in lst)
     red = sum(m["red_h"] + m["red_a"] for m in lst); var = sum(len(m["var_items"]) for m in lst)
     hw = sum(1 for m in lst if m["gh"] > m["ga"])
-    return {"n": n, "pen": pen, "yel": yel, "red": red, "var": var, "ppm": pen / n if n else 0, "ypm": yel / n if n else 0, "hwp": hw / n if n else 0}
+    fm = [m for m in lst if "foul" in m["filled"]]  # fouls: only matches where they were filled in (older seasons may lack them)
+    foul = sum(m["foul_h"] + m["foul_a"] for m in fm)
+    return {"n": n, "pen": pen, "yel": yel, "red": red, "var": var, "ppm": pen / n if n else 0, "ypm": yel / n if n else 0, "hwp": hw / n if n else 0,
+            "fpm": foul / len(fm) if fm else None}
 
 def refs_index(s=None):
     s = s or CUR
     path = "diaitites/" if s == CUR else f"diaitites/{s}/"
     ms = season_ms(s)
-    hp = any(x["m"]["season"] == s for x in PH); hv = has(s, "var")
+    hp = any(x["m"]["season"] == s for x in PH); hv = has(s, "var"); hf = has(s, "foul")
     by = defaultdict(list); byvar = defaultdict(list)
     for m in ms:
         if m["ref"]: by[m["ref"]].append(m)
@@ -712,9 +726,11 @@ def refs_index(s=None):
         flag = f' <span class="pill">{esc(REFS[p]["assoc"])}</span>' if REFS.get(p, {}).get("foreign") else ""
         if s_["n"]:
             rc = (f'<td data-v="{s_["n"]}">{s_["n"]}</td>' + (f'<td data-v="{errs.get(p, 0)}">{nf(errs.get(p, 0))}</td>' if hp else "") + f'<td data-v="{s_["var"]}">{s_["var"] if hv else "—"}</td>'
-                  f'<td data-v="{s_["ppm"]:.3f}">{s_["ppm"]:.2f}</td><td data-v="{s_["ypm"]:.3f}">{s_["ypm"]:.2f}</td><td data-v="{s_["red"]}">{s_["red"]}</td>')
+                  f'<td data-v="{s_["ppm"]:.3f}">{s_["ppm"]:.2f}</td><td data-v="{s_["ypm"]:.3f}">{s_["ypm"]:.2f}</td>'
+                  + ((f'<td data-v="{s_["fpm"]:.3f}">{s_["fpm"]:.1f}</td>' if s_["fpm"] is not None else '<td data-v="-1" class="nil">—</td>') if hf else "")
+                  + f'<td data-v="{s_["red"]}">{s_["red"]}</td>')
         else:
-            rc = '<td data-v="0">0</td>' + '<td data-v="-1" class="nil">—</td>' * (5 if hp else 4)
+            rc = '<td data-v="0">0</td>' + '<td data-v="-1" class="nil">—</td>' * (4 + hp + hf)
         vc = (f'<td class="vr" data-v="{vn}">{vn}</td><td class="vr" data-v="{vi}">{vi if hv else "—"}</td>' if vn
               else '<td class="vr" data-v="0">0</td><td class="vr nil" data-v="-1">—</td>')
         tr += f'<tr><td class="l">{ref_link(path, p)}{flag}</td>{rc}{vc}</tr>'
@@ -722,10 +738,10 @@ def refs_index(s=None):
             ("" if hv else f'<br>Για τη σεζόν {s} δεν έχουν καταγραφεί επεμβάσεις VAR («—»).')
     lathi = (f'Λάθη: αποφάσεις που η πλειοψηφία των τηλεκριτικών έκρινε λάθος (οι «εν μέρει λάθος» δεν μετράνε)· μετράνε μόνο οι <a href="{rel(path, "tilekritiki/")}">αμφισβητούμενες φάσεις</a> που καταγράφουμε. ' if hp else "")
     body = f"""<div class="headrow"><div><h1>Διαιτητές Super League {s}</h1>
-<p class="lead">Μέσος όρος πρωταθλήματος: {lg["ppm"]:.2f} πέναλτι και {lg["ypm"]:.2f} κίτρινες ανά αγώνα. Πάτησε μια στήλη για ταξινόμηση.</p></div>{season_switch(path, s, "diaitites/", "diaitites/{}/")}</div>
+<p class="lead">Μέσος όρος πρωταθλήματος: {lg["ppm"]:.2f} πέναλτι, {lg["ypm"]:.2f} κίτρινες{f' και {lg["fpm"]:.1f} φάουλ' if hf and lg["fpm"] is not None else ""} ανά αγώνα. Πάτησε μια στήλη για ταξινόμηση.</p></div>{season_switch(path, s, "diaitites/", "diaitites/{}/")}</div>
 <div class="tablewrap"><table class="t sortable refs"><thead>
-<tr class="grp"><th></th><th colspan="{6 if hp else 5}">Ως διαιτητής</th><th colspan="2" class="vr">Ως VAR</th></tr>
-<tr><th class="l">Διαιτητής</th><th>Αγώνες</th>{"<th>Λάθη</th>" if hp else ""}<th>Επεμβ. VAR</th><th>Πέναλτι/αγ.</th><th>Κίτρινες/αγ.</th><th>Κόκκινες</th><th class="vr">Αγώνες</th><th class="vr">Επεμβ.</th></tr>
+<tr class="grp"><th></th><th colspan="{5 + hp + hf}">Ως διαιτητής</th><th colspan="2" class="vr">Ως VAR</th></tr>
+<tr><th class="l">Διαιτητής</th><th>Αγώνες</th>{"<th>Λάθη</th>" if hp else ""}<th>Επεμβ. VAR</th><th>Πέναλτι/αγ.</th><th>Κίτρινες/αγ.</th>{"<th>Φάουλ/αγ.</th>" if hf else ""}<th>Κόκκινες</th><th class="vr">Αγώνες</th><th class="vr">Επεμβ.</th></tr>
 </thead><tbody>{tr}</tbody></table></div>
 <p class="note"><b>Ως διαιτητής</b>, στους αγώνες που σφύριξε στο γήπεδο. {lathi}Επεμβ. VAR: αποφάσεις του που άλλαξαν μετά από επέμβαση του VAR.<br>
 <b>Ως VAR</b>, στους αγώνες όπου ήταν στο δωμάτιο του VAR. Επεμβ. ως VAR: πόσες φορές η επέμβασή του άλλαξε την απόφαση του διαιτητή.{extra}</p>"""
@@ -746,14 +762,20 @@ def ref_seasons(path, p, lst, asvar):
     for s_ in ss:
         mine = [m for m in lst if m["season"] == s_]; st = ref_stats(mine); lg = ref_stats(season_ms(s_))
         nv = sum(1 for m in asvar if m["season"] == s_)
+        fc = (f'<td><b>{st["fpm"]:.1f}</b> <span class="nil">/ {lg["fpm"]:.1f}</span></td>' if st["fpm"] is not None and lg["fpm"] is not None else '<td class="nil">—</td>')
         idx = "diaitites/" if s_ == CUR else f"diaitites/{s_}/"
         if mine:
             tr += (f'<tr><td><a href="{rel(path, idx)}">{s_}</a></td><td>{st["n"]}</td><td><b>{st["ppm"]:.2f}</b> <span class="nil">/ {lg["ppm"]:.2f}</span></td>'
-                   f'<td><b>{st["ypm"]:.2f}</b> <span class="nil">/ {lg["ypm"]:.2f}</span></td><td>{st["red"]}</td><td>{st["var"] if has(s_, "var") else "—"}</td><td class="vr">{nv}</td></tr>')
+                   f'<td><b>{st["ypm"]:.2f}</b> <span class="nil">/ {lg["ypm"]:.2f}</span></td>{fc}<td>{st["red"]}</td><td>{st["var"] if has(s_, "var") else "—"}</td><td class="vr">{nv}</td></tr>')
         else:
-            tr += f'<tr><td><a href="{rel(path, idx)}">{s_}</a></td><td>0</td><td class="nil">—</td><td class="nil">—</td><td class="nil">—</td><td class="nil">—</td><td class="vr">{nv}</td></tr>'
-    return (f'<h2>Ανά σεζόν</h2><div class="tablewrap"><table class="t"><tr><th>Σεζόν</th><th>Αγώνες</th><th>Πέναλτι/αγ.</th><th>Κίτρινες/αγ.</th><th>Κόκκινες</th><th>Επεμβ. VAR</th><th class="vr">Ως VAR</th></tr>{tr}</table></div>'
+            tr += f'<tr><td><a href="{rel(path, idx)}">{s_}</a></td><td>0</td>{'<td class="nil">—</td>' * 5}<td class="vr">{nv}</td></tr>'
+    return (f'<h2>Ανά σεζόν</h2><div class="tablewrap"><table class="t"><tr><th>Σεζόν</th><th>Αγώνες</th><th>Πέναλτι/αγ.</th><th>Κίτρινες/αγ.</th><th>Φάουλ/αγ.</th><th>Κόκκινες</th><th>Επεμβ. VAR</th><th class="vr">Ως VAR</th></tr>{tr}</table></div>'
             '<p class="note">Δίπλα σε κάθε μέσο όρο του διαιτητή, με γκρι, ο μέσος όρος του πρωταθλήματος την ίδια σεζόν.</p>')
+
+def avg_line(st):
+    """'0.30 πέναλτι, 4.62 κίτρινες και 26.1 φάουλ ανά αγώνα' (fouls only where recorded)"""
+    f = f' και {st["fpm"]:.1f} φάουλ' if st["fpm"] is not None else ""
+    return f'{st["ppm"]:.2f} πέναλτι{"," if f else " και"} {st["ypm"]:.2f} κίτρινες{f} ανά αγώνα'
 
 def ref_page(p):
     path = f"diaitites/{REFS[p]['slug']}/"
@@ -767,8 +789,8 @@ def ref_page(p):
     blocks = [head]
     if lst:
         blocks.append(kpis([("Αγώνες", s["n"], ""), ("Πέναλτι / αγώνα", f'{s["ppm"]:.2f}', ""), ("Κίτρινες / αγώνα", f'{s["ypm"]:.2f}', ""),
-                            ("Κόκκινες", s["red"], ""), ("Επεμβάσεις VAR", s["var"], ""), ("Νίκες γηπεδούχου", f'{round(s["hwp"] * 100)}%', "")]))
-        blocks.append(ref_seasons(path, p, lst, asvar) or f'<p class="note">Μέσος όρος πρωταθλήματος {lst[0]["season"]}: {ref_stats(season_ms(lst[0]["season"]))["ppm"]:.2f} πέναλτι και {ref_stats(season_ms(lst[0]["season"]))["ypm"]:.2f} κίτρινες ανά αγώνα.</p>')
+                            *([("Φάουλ / αγώνα", f'{s["fpm"]:.1f}', "")] if s["fpm"] is not None else []), ("Κόκκινες", s["red"], ""), ("Επεμβάσεις VAR", s["var"], ""), ("Νίκες γηπεδούχου", f'{round(s["hwp"] * 100)}%', "")]))
+        blocks.append(ref_seasons(path, p, lst, asvar) or f'<p class="note">Μέσος όρος πρωταθλήματος {lst[0]["season"]}: {avg_line(ref_stats(season_ms(lst[0]["season"])))}.</p>')
         teams = sorted({t for m in lst for t in (m["home"], m["away"])})
         items = sorted(((team_link(path, t), t, [m for m in lst if t in (m["home"], m["away"])]) for t in teams), key=lambda x: (-len(x[2]), x[1]))
         blocks.append(f"""<h2>Ανά ομάδα</h2>
@@ -862,7 +884,8 @@ def match_page(m):
     rs = ref_stats([x for x in MATCHES if x["ref"] == m["ref"] and x["season"] == m["season"]]) if m["ref"] else None
     art = "Η" if is_fem(m["ref"]) else "Ο"
     refline = (f'<p class="note">{art} {ref_link(path, m["ref"])} στη σεζόν {esc(m["season"])}: {rs["n"]} αγώνες ως κύριος διαιτητής, '
-               f'{rs["ppm"]:.2f}'.replace(".", ",") + f' πέναλτι και {rs["ypm"]:.1f}'.replace(".", ",") + ' κίτρινες ανά αγώνα.</p>') if rs and rs["n"] else ""
+               f'{rs["ppm"]:.2f}'.replace(".", ",") + (f' πέναλτι, {rs["ypm"]:.1f}'.replace(".", ",") + ' κίτρινες και ' + f'{rs["fpm"]:.1f}'.replace(".", ",") + ' φάουλ ανά αγώνα.</p>'
+                if rs and rs["n"] and rs["fpm"] is not None else f' πέναλτι και {rs["ypm"]:.1f}'.replace(".", ",") + ' κίτρινες ανά αγώνα.</p>')) if rs and rs["n"] else ""
     others = [x for x in MATCHES if x["season"] == m["season"] and x["phase"] == m["phase"] and x["round"] == m["round"] and x["id"] != m["id"]]
     ol = " · ".join(f'<a href="{match_href(path, x)}">{esc(x["home"])}–{esc(x["away"])} {x["gh"]}–{x["ga"]}</a>' for x in others)
     w = sum(1 for p in ph if consensus(p)[0] in WRONG)
@@ -965,7 +988,7 @@ def orismos_card(here, m):
     def num(x): return f"{x:.2f}".rstrip("0").rstrip(".").replace(".", ",")
     if cur["n"]:
         st = (f'<div class="os-k"><span><b>{cur["n"]}</b>αγώνες φέτος</span><span><b>{num(cur["ppm"])}</b>πέναλτι/αγ.</span>'
-              f'<span><b>{num(cur["ypm"])}</b>κίτρινες/αγ.</span><span><b>{cur["red"]}</b>κόκκινες</span><span><b>{cur["var"]}</b>VAR που άλλαξαν απόφαση</span></div>')
+              f'<span><b>{num(cur["ypm"])}</b>κίτρινες/αγ.</span>' + (f'<span><b>{cur["fpm"]:.1f}'.replace(".", ",") + '</b>φάουλ/αγ.</span>' if cur["fpm"] is not None else "") + f'<span><b>{cur["red"]}</b>κόκκινες</span><span><b>{cur["var"]}</b>VAR που άλλαξαν απόφαση</span></div>')
     else:
         st = f'<p class="note">Πρώτος αγώνας {tou} ως κύριος διαιτητής φέτος.</p>'
     hist = []
