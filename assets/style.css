@@ -90,7 +90,7 @@ h2{margin-top:34px}
 .headrow>div{min-width:0}
 .crumb{font-size:13px;color:var(--muted);margin:0 0 6px}
 .note{font-size:12.5px;color:var(--muted);margin:10px 0 0;max-width:72ch}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:16px 0 4px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px;margin:16px 0 4px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:2px;min-width:0}
 .kpi span{font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);font-weight:600}
 .kpi b{font-family:var(--display);font-weight:800;font-size:28px;font-variant-numeric:tabular-nums}
@@ -336,3 +336,13 @@ table.refs th:first-child,table.refs td:first-child{position:sticky;left:0;backg
 .oldseason summary{cursor:pointer;padding:12px 0;font-weight:700;font-size:16px}
 .oldseason summary span{font-weight:500;color:var(--muted)}
 .oldseason[open]{padding-bottom:6px}
+/* records of the season: compact tiles (value left, label + who right) */
+.pods{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.pod{grid-template-columns:auto 1fr;grid-template-rows:auto auto auto;column-gap:12px;row-gap:1px;align-items:center;padding:8px 12px;border-width:1.5px}
+.pod .pv{grid-row:1/4;grid-column:1;font-size:34px;margin:0;min-width:44px;text-align:center}
+.pod .pl{grid-column:2;font-size:10.5px;line-height:1.2}
+.pod .ps{grid-column:2;font-size:11px;line-height:1.2}
+.pod .pw{grid-column:2;margin:2px 0 0;background:none;color:#fff;padding:0;font-size:13px;font-weight:700;white-space:normal;line-height:1.25}
+.pod .pw a{color:inherit}
+.pod.c-yellow .pw,.pod.c-yellow .pw a{color:#14201B}
+@media (max-width:560px){.pods{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.pod{padding:7px 8px;column-gap:8px}.pod .pv{font-size:24px;min-width:30px}.pod .pl{font-size:9.5px}.pod .ps{display:none}.pod .pw{font-size:12px;white-space:normal}}
