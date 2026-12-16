@@ -490,12 +490,12 @@ def podiums(here, ms, T):
     card("c-red", "Αρνητικότερο ισοζύγιο", sg(v), "ισοζύγιο διαιτησίας", w, "team")
     avgp = sum(t["pen_for"] for t in T) / nt
     v, w = _leader([(t["team"], t["pen_for"]) for t in T], "pen_for")
-    card("c-orange", "Περισσότερα πέναλτι υπέρ", v, f"πέναλτι · μέσος όρος {avgp:.1f}".replace(".", ","), w, "team")
+    card("c-orange", "Περισσότερα πέναλτι υπέρ", v, f"πέναλτι · μ.ο. ανά ομάδα {avgp:.1f}".replace(".", ","), w, "team")
     v, w = _leader([(t["team"], t["pen_against"]) for t in T], "pen_against")
-    card("c-purple", "Περισσότερα πέναλτι κατά", v, f"πέναλτι · μέσος όρος {avgp:.1f}".replace(".", ","), w, "team")
+    card("c-purple", "Περισσότερα πέναλτι κατά", v, f"πέναλτι · μ.ο. ανά ομάδα {avgp:.1f}".replace(".", ","), w, "team")
     avgr = sum(t["red_own"] for t in T) / nt
     v, w = _leader([(t["team"], t["red_own"]) for t in T], "red_own")
-    card("c-wine", "Περισσότερες κόκκινες", v, f"αποβολές · μέσος όρος {avgr:.1f}".replace(".", ","), w, "team")
+    card("c-wine", "Περισσότερες κόκκινες", v, f"αποβολές · μ.ο. ανά ομάδα {avgr:.1f}".replace(".", ","), w, "team")
     if not hv: pass
     elif vann:
         v, w = _leader(list(vann.items()), "ann")
